@@ -21,6 +21,20 @@ Generally, if your user wants you to commit only a subset of the changes in the 
 
 Usually, you will include all changes in the working directory in the commit (that is, you should run `git diff` to see what the changes are, and/or `git diff --staged` to see what has already been staged).
 
+### Passing multi-line commit messages
+
+Pass multi-line commit messages via stdin using `-F -` with a single-quoted heredoc:
+
+```bash
+git commit -F - <<'EOF'
+feat: subject line
+
+Body paragraph, wrapped to 72 columns.
+EOF
+```
+
+Do **not** wrap a heredoc inside command substitution such as `git commit -m "$(cat <<'EOF' ...)"`. On macOS, `/bin/bash` (Bash 3.2) has a parser quirk where a single-quoted heredoc inside `"$(...)"` fails with ``unexpected EOF while looking for matching `''`` whenever the message contains an odd number of single quotes or apostrophes (for example, `doesn't` or `user's`). Passing the message over stdin with `-F -` avoids command-substitution quoting pitfalls altogether.
+
 ## Common instructions
 
 1. Run commands to see what can and should be included in the commit.
