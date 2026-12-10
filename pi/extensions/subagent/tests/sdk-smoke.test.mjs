@@ -54,7 +54,6 @@ async function smoke(t, sandboxed) {
     defaultProvider: 'subagent-test',
     defaultModel: 'exact-test-model',
     defaultProjectTrust: 'never',
-    enableInstallTelemetry: false,
     enableAnalytics: false,
     retry: {enabled: false},
   }));

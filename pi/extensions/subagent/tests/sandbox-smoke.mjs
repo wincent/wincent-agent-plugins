@@ -22,7 +22,6 @@ writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
   defaultModel: 'exact-test-model',
   defaultThinkingLevel: 'high',
   defaultProjectTrust: 'never',
-  enableInstallTelemetry: false,
   enableAnalytics: false,
   retry: {enabled: false},
 }), {mode: 0o600});

@@ -92,7 +92,6 @@ function setup(explicitOnly = false) {
       defaultProvider: 'wrong-default',
       defaultModel: 'wrong-default',
       defaultThinkingLevel: 'off',
-      enableInstallTelemetry: false,
       enableAnalytics: false,
       retry: {enabled: false},
     }),
