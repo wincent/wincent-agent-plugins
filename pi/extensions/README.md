@@ -20,6 +20,12 @@ After each Pi upgrade, run `bin/install-types` manually; otherwise checks may st
 
 From the repository root on the macOS host, run [`bin/auth status`](../../bin/auth) for expiry dates and suggested fixes. Pass `datadog`, `google`, or `slack` to check just one service. Use `bin/auth login <service>`, `bin/auth refresh <service>`, or `bin/auth logout <service>` to manage it; logout only removes local credentials.
 
+If you `bin/auth status` reports:
+
+> could not check status: macOS Keychain operation failed (OSStatus -25293); unlock the host Keychain and check helper access. No plaintext fallback.
+
+A likely cause is that Homebrew updated the `python` version on the system; to fix, run `bin/auth logout` for each service then `bin/auth login`.
+
 If Pi reports an auth error such as `credential_capture_failed`, start with `bin/auth status`. It checks local credentials only, so if the server rejects an unexpired token, try `bin/auth refresh <service>`. Once auth is fixed, use `/mcp reconnect <server>` in Pi, not `/mcp login` or `/mcp logout`.
 
 Pi uses the host credential proxy. Put only the proxy's phantom token in MCP configuration, and keep real credentials on the host.
