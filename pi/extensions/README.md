@@ -20,7 +20,7 @@ After each Pi upgrade, run `bin/install-types` manually; otherwise checks may st
 
 From the repository root on the macOS host, run [`bin/auth status`](../../bin/auth) for expiry dates and suggested fixes. Pass `datadog`, `google`, or `slack` to check just one service. Use `bin/auth login <service>`, `bin/auth refresh <service>`, or `bin/auth logout <service>` to manage it; logout only removes local credentials.
 
-If you `bin/auth status` reports:
+If `bin/auth status` reports:
 
 > could not check status: macOS Keychain operation failed (OSStatus -25293); unlock the host Keychain and check helper access. No plaintext fallback.
 
