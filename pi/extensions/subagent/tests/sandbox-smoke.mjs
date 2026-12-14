@@ -26,7 +26,7 @@ writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
   retry: {enabled: false},
 }), {mode: 0o600});
 const env = {...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1'};
-for (const key of ['PI_SUBAGENT_TASK_ID', 'PI_SUBAGENT_BUS_DIR', 'PI_SUBAGENT_SOCKET_PATH', 'PI_SUBAGENT_SOCKET_ROOT']) {
+for (const key of ['PI_SUBAGENT_TASK_ID', 'PI_SUBAGENT_BUS_DIR', 'PI_SUBAGENT_SOCKET_PATH', 'PI_SUBAGENT_SOCKET_ROOT', 'PI_SUBAGENT_SESSIONS_DIR']) {
   delete env[key];
 }
 const stdout = openSync(join(dir, 'stdout.log'), 'wx', 0o600);

@@ -4,7 +4,7 @@
  * Uses temporary sessions and Pi's real rendering and width helpers.
  */
 import {strict as assert} from 'node:assert';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, mkdtemp, rm, symlink, writeFile} from 'node:fs/promises';
 import {registerHooks} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -62,14 +62,27 @@ function toolResult(cost, timestamp, extra = {}) {
 
 async function report(t, files, args = '', context = {hasUI: false}, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'total-cost-test-'));
-  const previous = Object.fromEntries(['PI_CODING_AGENT_DIR', 'XDG_STATE_HOME', 'HOME'].map((key) => [key, process.env[key]]));
+  const trackedKeys = [
+    'PI_CODING_AGENT_DIR',
+    'PI_CODING_AGENT_SESSION_DIR',
+    'PI_SUBAGENT_SESSIONS_DIR',
+    'XDG_STATE_HOME',
+    'HOME',
+  ];
+  const previous = Object.fromEntries(trackedKeys.map((key) => [key, process.env[key]]));
   const stateDir = join(dir, 'state');
   const agentDir = options.defaultAgent ? join(dir, '.pi', 'agent') : dir;
   process.env.XDG_STATE_HOME = stateDir;
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  delete process.env.PI_CODING_AGENT_SESSION_DIR;
+  delete process.env.PI_SUBAGENT_SESSIONS_DIR;
   if (options.defaultAgent) {
     process.env.HOME = dir;
     delete process.env.PI_CODING_AGENT_DIR;
+  }
+  for (const [key, value] of Object.entries(options.env ?? {})) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
   try {
     const project = join(agentDir, 'sessions', 'project');
@@ -87,19 +100,48 @@ async function report(t, files, args = '', context = {hasUI: false}, options = {
       await mkdir(sessions, {recursive: true});
       await writeFile(join(sessions, 'child.jsonl'), entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n{partial');
     }
-    await options.setup?.({dir, agentDir, stateDir, project, subagentRoot});
-    let handler;
-    extension({
-      registerCommand(name, command) {
-        assert.equal(name, 'total-cost');
-        handler = command.handler;
-      },
+    const nonoSessionsRoot = join(agentDir, 'nono-sessions');
+    for (const [index, entries] of (options.nonoFiles ?? []).entries()) {
+      await mkdir(nonoSessionsRoot, {recursive: true});
+      await writeFile(
+        join(nonoSessionsRoot, `sandbox_${index}.jsonl`),
+        entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n{partial',
+      );
+    }
+    const nonoSubagentRoot = join(agentDir, 'nono-subagent-sessions');
+    for (const [index, entries] of (options.nonoSubagentFiles ?? []).entries()) {
+      const sessions = join(nonoSubagentRoot, `nono_task_${index}`);
+      await mkdir(sessions, {recursive: true});
+      await writeFile(
+        join(sessions, 'child.jsonl'),
+        entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n{partial',
+      );
+    }
+    const cleanupSetup = await options.setup?.({
+      dir,
+      agentDir,
+      stateDir,
+      project,
+      subagentRoot,
+      nonoSessionsRoot,
+      nonoSubagentRoot,
     });
-    const output = [];
-    t.mock.method(console, 'log', (line) => output.push(line));
-    t.mock.method(console, 'error', (line) => assert.fail(line));
-    await handler(args, context);
-    return output.join('\n');
+    try {
+      let handler;
+      extension({
+        registerCommand(name, command) {
+          assert.equal(name, 'total-cost');
+          handler = command.handler;
+        },
+      });
+      const output = [];
+      t.mock.method(console, 'log', (line) => output.push(line));
+      t.mock.method(console, 'error', (line) => assert.fail(line));
+      await handler(args, context);
+      return output.join('\n');
+    } finally {
+      await cleanupSetup?.();
+    }
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -239,6 +281,125 @@ test('scans child sessions without parent sessions, ignoring other task artifact
     ['Total', '$2.00', '$2.00', '1', '1'],
   ]);
   assert.match(output, /Scanned 1 session file\(s\)/);
+});
+
+test('outside sandbox includes all four stores including top-level nono-sessions without double-counting', async (t) => {
+  const shared = [
+    {...assistant('shared-model', 4, '2026-09-21'), id: 'shared-1', parentId: null},
+    {...usage('shared-model', 1, '2026-09-21'), id: 'shared-2', parentId: 'shared-1'},
+  ];
+  const output = await report(t, [
+    [...shared, {...assistant('naked-parent', 3, '2026-09-21'), id: 'np-1'}],
+  ], 'no-model-breakdown', undefined, {
+    subagentFiles: [[{...assistant('naked-child', 2, '2026-09-21'), id: 'nc-1'}]],
+    nonoFiles: [
+      // Copied unsandboxed transcript plus a new sandboxed turn.
+      [...shared, {...assistant('nono-parent', 5, '2026-09-21'), id: 'sp-1'}],
+    ],
+    nonoSubagentFiles: [[{...assistant('nono-child', 6, '2026-09-21'), id: 'sc-1'}]],
+    async setup({agentDir, nonoSessionsRoot, nonoSubagentRoot}) {
+      // Non-jsonl top-level file in nono-sessions and top-level jsonl in subagent store are ignored.
+      await writeFile(
+        join(nonoSessionsRoot, 'notes.txt'),
+        JSON.stringify(assistant('ignored', 999, '2026-09-21')),
+      );
+      await writeFile(
+        join(nonoSubagentRoot, 'top-level.jsonl'),
+        JSON.stringify(assistant('ignored', 999, '2026-09-21')),
+      );
+      // Symlinked duplicate transcript must not be scanned twice, even for ID-less entries.
+      await symlink(
+        join(nonoSessionsRoot, 'sandbox_0.jsonl'),
+        join(agentDir, 'sessions', 'project', 'linked.jsonl'),
+      );
+    },
+  });
+  // Total cost: shared(4+1) + naked-parent(3) + naked-child(2) + nono-parent(5) + nono-child(6) = 21
+  // Messages: shared-1(1) + np-1(1) + nc-1(1) + sp-1(1) + sc-1(1) = 5
+  assert.deepEqual(rows(output), [
+    ['2026-09', '$21.00', '5', '4'],
+    ['Total', '$21.00', '5', '4'],
+  ]);
+  assert.match(output, /Scanned 4 session file\(s\)/);
+  assert.match(output, /nono-sessions/);
+  assert.match(output, /nono-subagent-sessions/);
+});
+
+test('inside sandbox scans only configured session-dir overrides without probing unsandboxed stores', async (t) => {
+  const output = await report(
+    t,
+    [[assistant('unsandboxed-parent', 100, '2026-09-21')]],
+    '',
+    undefined,
+    {
+      subagentFiles: [[assistant('unsandboxed-child', 200, '2026-09-21')]],
+      nonoFiles: [[assistant('sandbox-parent', 3, '2026-09-21')]],
+      nonoSubagentFiles: [[assistant('sandbox-child', 2, '2026-09-21')]],
+      async setup({agentDir, nonoSessionsRoot, nonoSubagentRoot}) {
+        const unsandboxedSessions = join(agentDir, 'sessions');
+        const unsandboxedSubagents = join(agentDir, 'subagent-sessions');
+        // Even if the unsandboxed stores are inaccessible, sandboxed mode never probes them.
+        await chmod(unsandboxedSessions, 0o000);
+        await chmod(unsandboxedSubagents, 0o000);
+        process.env.PI_CODING_AGENT_SESSION_DIR = nonoSessionsRoot;
+        process.env.PI_SUBAGENT_SESSIONS_DIR = nonoSubagentRoot;
+        return async () => {
+          await chmod(unsandboxedSessions, 0o700);
+          await chmod(unsandboxedSubagents, 0o700);
+        };
+      },
+    },
+  );
+  assert.deepEqual(rows(output), [
+    ['2026-09', '$5.00', '$3.00', '$2.00', '2', '2'],
+    ['Total', '$5.00', '$3.00', '$2.00', '2', '2'],
+  ]);
+  assert.match(output, /Scanned 2 session file\(s\)/);
+  assert.doesNotMatch(output, /skipped/);
+  assert.match(output, /nono-sessions and .*nono-subagent-sessions/);
+  assert.doesNotMatch(output, /\/sessions\b/);
+  assert.doesNotMatch(output, /\/subagent-sessions\b/);
+});
+
+test('single session-dir override scans only that configured store and deduplicates identical overrides', async (t) => {
+  const onlyParent = await report(
+    t,
+    [[assistant('unsandboxed-parent', 100, '2026-09-21')]],
+    'no-model-breakdown',
+    undefined,
+    {
+      defaultAgent: true,
+      subagentFiles: [[assistant('unsandboxed-child', 200, '2026-09-21')]],
+      nonoFiles: [[assistant('sandbox-parent', 4, '2026-09-21')]],
+      nonoSubagentFiles: [[assistant('sandbox-child', 7, '2026-09-21')]],
+      env: {PI_CODING_AGENT_SESSION_DIR: '~/.pi/agent/nono-sessions'},
+    },
+  );
+  assert.deepEqual(rows(onlyParent), [
+    ['2026-09', '$4.00', '1', '1'],
+    ['Total', '$4.00', '1', '1'],
+  ]);
+  assert.match(onlyParent, /Scanned 1 session file\(s\) in .*nono-sessions$/m);
+
+  const sameDir = await report(
+    t,
+    [[assistant('unsandboxed-parent', 100, '2026-09-21')]],
+    'no-model-breakdown',
+    undefined,
+    {
+      defaultAgent: true,
+      nonoFiles: [[assistant('sandbox-parent', 4, '2026-09-21')]],
+      env: {
+        PI_CODING_AGENT_SESSION_DIR: '~/.pi/agent/nono-sessions',
+        PI_SUBAGENT_SESSIONS_DIR: '~/.pi/agent/nono-sessions',
+      },
+    },
+  );
+  assert.deepEqual(rows(sameDir), [
+    ['2026-09', '$4.00', '1', '1'],
+    ['Total', '$4.00', '1', '1'],
+  ]);
+  assert.match(sameDir, /Scanned 1 session file\(s\)/);
 });
 
 test('model filters retain usage-only months and omit unmatched months', async (t) => {

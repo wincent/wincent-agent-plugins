@@ -100,7 +100,7 @@ The total uses provider usage once a usable assistant response exists after the 
 
 ### `total-cost.ts`
 
-Adds `/total-cost`, showing monthly LLM cost, message count, and session count, broken down by model. Reads saved sessions under `$PI_CODING_AGENT_DIR/sessions` and `subagent-sessions` (default base: `~/.pi/agent`). Deleted transcripts and ephemeral runs do not contribute; see [subagent state and inspection](subagent/README.md#state-and-inspection) for retention and older transcript handling.
+Adds `/total-cost`, showing monthly LLM cost, message count, and session count, broken down by model. Reads saved sessions from `PI_CODING_AGENT_SESSION_DIR` / `PI_SUBAGENT_SESSIONS_DIR` when set (such as inside a sandbox), or across `sessions`, `subagent-sessions`, `nono-sessions`, and `nono-subagent-sessions` under `$PI_CODING_AGENT_DIR` (default base: `~/.pi/agent`) when neither override is set. Deleted transcripts and ephemeral runs do not contribute; see [subagent state and inspection](subagent/README.md#state-and-inspection) for retention and older transcript handling.
 
 It accepts two optional arguments:
 

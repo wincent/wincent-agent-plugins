@@ -79,7 +79,7 @@ For a wrapper smoke test, run `node pi/extensions/subagent/tests/sandbox-smoke.m
 
 Task artifacts live at `${XDG_STATE_HOME:-~/.local/state}/pi/subagent/<task_id>/`. Useful files include `result.json` (saved result), `bus.jsonl` (communication log), `stdout.log`, `stderr.log`, and the child's prompt/task inputs. Use `tail -F` on logs for inspection outside Pi; there is no interactive child TUI. Stale tasks whose recorded processes are gone are marked `crashed` on session start.
 
-Durable transcripts live separately under `$PI_CODING_AGENT_DIR/subagent-sessions/<task_id>/` (default `~/.pi/agent/subagent-sessions/<task_id>/`). They contain potentially sensitive messages and tool output, use private permissions, and are not uploaded automatically. Grant sandbox access to this subtree, not the entire agent directory. Transcripts are excluded from normal resume listings but can be opened with `pi --session <path-to-jsonl>`.
+Durable transcripts live separately under `$PI_SUBAGENT_SESSIONS_DIR/<task_id>/` when set, or `$PI_CODING_AGENT_DIR/subagent-sessions/<task_id>/` by default (`~/.pi/agent/subagent-sessions/<task_id>/`). They contain potentially sensitive messages and tool output, use private permissions, and are not uploaded automatically. Grant sandbox access to this subtree, not the entire agent directory. Transcripts are excluded from normal resume listings but can be opened with `pi --session <path-to-jsonl>`.
 
 `subagent_status` lists active tasks and ten recent completed tasks, including previous sessions. `limit` accepts 0-50; 0 lists active tasks only. Supply `task_id` for the full report. Large results return a marked preview and a path to the complete saved result; storage/retrieval failures are reported explicitly.
 

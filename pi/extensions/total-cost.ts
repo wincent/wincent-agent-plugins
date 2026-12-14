@@ -1,9 +1,14 @@
 /**
  * Total Cost Extension
  *
- * Adds a `/total-cost` command that scans every saved pi session under
- * `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and retained
- * child transcripts under `$PI_CODING_AGENT_DIR/subagent-sessions/<task_id>`.
+ * Adds a `/total-cost` command that scans saved pi sessions and retained
+ * subagent transcripts. When `PI_CODING_AGENT_SESSION_DIR` or
+ * `PI_SUBAGENT_SESSIONS_DIR` is set (such as inside a sandbox), only the
+ * configured store(s) are scanned without probing default unsandboxed stores.
+ * Outside a sandbox (neither override set), all four stores under
+ * `$PI_CODING_AGENT_DIR` (default `~/.pi/agent`) are scanned without
+ * double-counting: `sessions`, `subagent-sessions`, `nono-sessions`, and
+ * `nono-subagent-sessions`.
  * Shows cumulative LLM cost, message count, and
  * distinct sessions that contributed. By default the cost is also broken down
  * per model, with one extra column per model. In the TUI, Month and Cost stay
@@ -40,9 +45,9 @@ import {
   visibleWidth,
 } from '@earendil-works/pi-tui';
 import {createHash} from 'node:crypto';
-import {readFile, readdir, stat} from 'node:fs/promises';
+import {readFile, readdir, realpath, stat} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 
 import {queueDialog} from './lib/dialog.js';
 
@@ -61,6 +66,7 @@ interface RawData {
   months: Map<string, Map<string, ModelStats>>; // month -> model -> stats
   files: number;
   skippedFiles: number;
+  sources: string[];
 }
 
 type ModelFilter = (model: string) => boolean;
@@ -79,51 +85,130 @@ interface Totals {
   sessions: number;
   files: number;
   skippedFiles: number;
+  sources: string[];
   byMonth: MonthBucket[];
   models: string[]; // model names ordered by total cost, descending
   modelTotals: Map<string, number>;
 }
 
-function getSessionsDir(
-  directory: 'sessions' | 'subagent-sessions' = 'sessions',
-): string {
-  const base = process.env.PI_CODING_AGENT_DIR?.trim() ||
-    join(homedir(), '.pi', 'agent');
-  return join(base, directory);
+interface SessionStore {
+  dir: string;
+  includeTopLevel: boolean;
 }
 
-function sessionSources(): string {
-  return `${getSessionsDir()} and ${getSessionsDir('subagent-sessions')}`;
+function expandTilde(value: string): string {
+  if (value === '~') {
+    return homedir();
+  }
+  if (value.startsWith('~/')) {
+    return join(homedir(), value.slice(2));
+  }
+  return value;
 }
 
-async function listSessionFiles(dir: string): Promise<string[]> {
+function getAgentDir(): string {
+  const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+  return resolve(
+    configured ? expandTilde(configured) : join(homedir(), '.pi', 'agent'),
+  );
+}
+
+function getSessionStores(): SessionStore[] {
+  const sessionOverride = process.env.PI_CODING_AGENT_SESSION_DIR?.trim();
+  const subagentOverride = process.env.PI_SUBAGENT_SESSIONS_DIR?.trim();
+
+  const raw: SessionStore[] = sessionOverride || subagentOverride
+    ? [
+      ...(sessionOverride
+        ? [{dir: resolve(expandTilde(sessionOverride)), includeTopLevel: true}]
+        : []),
+      ...(subagentOverride
+        ? [{
+          dir: resolve(expandTilde(subagentOverride)),
+          includeTopLevel: false,
+        }]
+        : []),
+    ]
+    : (() => {
+      const base = getAgentDir();
+      return [
+        {dir: join(base, 'sessions'), includeTopLevel: false},
+        {dir: join(base, 'subagent-sessions'), includeTopLevel: false},
+        {dir: join(base, 'nono-sessions'), includeTopLevel: true},
+        {dir: join(base, 'nono-subagent-sessions'), includeTopLevel: false},
+      ];
+    })();
+
+  const merged = new Map<string, SessionStore>();
+  for (const store of raw) {
+    const existing = merged.get(store.dir);
+    if (existing) {
+      existing.includeTopLevel = existing.includeTopLevel ||
+        store.includeTopLevel;
+    } else {
+      merged.set(store.dir, {...store});
+    }
+  }
+  return [...merged.values()];
+}
+
+function formatSources(sources: string[]): string {
+  if (sources.length <= 1) {
+    return sources[0] ?? '';
+  }
+  if (sources.length === 2) {
+    return `${sources[0]} and ${sources[1]}`;
+  }
+  return `${sources.slice(0, -1).join(', ')}, and ${sources.at(-1)}`;
+}
+
+async function listSessionFiles(store: SessionStore): Promise<string[]> {
   const result: string[] = [];
-  let projectDirs: string[];
+  let entries: string[];
   try {
-    projectDirs = await readdir(dir);
+    entries = await readdir(store.dir);
   } catch {
     return result;
   }
 
-  for (const project of projectDirs) {
-    const projectPath = join(dir, project);
+  for (const entry of entries) {
+    const entryPath = join(store.dir, entry);
+    let st;
+    try {
+      st = await stat(entryPath);
+    } catch {
+      continue;
+    }
+    if (st.isFile()) {
+      if (store.includeTopLevel && entry.endsWith('.jsonl')) {
+        result.push(entryPath);
+      }
+      continue;
+    }
+    if (!st.isDirectory()) {
+      continue;
+    }
     let files: string[];
     try {
-      const st = await stat(projectPath);
-      if (!st.isDirectory()) {
-        continue;
-      }
-      files = await readdir(projectPath);
+      files = await readdir(entryPath);
     } catch {
       continue;
     }
     for (const file of files) {
       if (file.endsWith('.jsonl')) {
-        result.push(join(projectPath, file));
+        result.push(join(entryPath, file));
       }
     }
   }
   return result;
+}
+
+async function canonicalFilePath(filePath: string): Promise<string> {
+  try {
+    return await realpath(filePath);
+  } catch {
+    return resolve(filePath);
+  }
 }
 
 function bucketKey(timestamp: string | number | undefined): string | null {
@@ -143,10 +228,19 @@ function bucketKey(timestamp: string | number | undefined): string | null {
 
 async function collectData(): Promise<RawData> {
   // Only scan the known session layouts, never bus logs or arbitrary task files.
-  const files = [
-    ...await listSessionFiles(getSessionsDir()),
-    ...await listSessionFiles(getSessionsDir('subagent-sessions')),
-  ];
+  const stores = getSessionStores();
+  const seenFiles = new Set<string>();
+  const files: string[] = [];
+  for (const store of stores) {
+    for (const file of await listSessionFiles(store)) {
+      const canonical = await canonicalFilePath(file);
+      if (seenFiles.has(canonical)) {
+        continue;
+      }
+      seenFiles.add(canonical);
+      files.push(file);
+    }
+  }
 
   const months = new Map<string, Map<string, ModelStats>>();
   const seenEntries = new Set<string>();
@@ -240,7 +334,12 @@ async function collectData(): Promise<RawData> {
     }
   }
 
-  return {months, files: files.length, skippedFiles};
+  return {
+    months,
+    files: files.length,
+    skippedFiles,
+    sources: stores.map((store) => store.dir),
+  };
 }
 
 function summarize(raw: RawData, filter: ModelFilter | null): Totals {
@@ -293,6 +392,7 @@ function summarize(raw: RawData, filter: ModelFilter | null): Totals {
     sessions: allSessions.size,
     files: raw.files,
     skippedFiles: raw.skippedFiles,
+    sources: raw.sources,
     byMonth,
     models,
     modelTotals,
@@ -558,9 +658,9 @@ function buildLines(
     lines.push(
       theme.fg(
         'dim',
-        `Scanned ${
-          fmtInt(totals.files)
-        } session file(s) in ${sessionSources()}`,
+        `Scanned ${fmtInt(totals.files)} session file(s) in ${
+          formatSources(totals.sources)
+        }`,
       ),
     );
     return lines;
@@ -586,7 +686,9 @@ function buildLines(
   lines.push(
     theme.fg(
       'dim',
-      `Scanned ${fmtInt(totals.files)} session file(s) in ${sessionSources()}`,
+      `Scanned ${fmtInt(totals.files)} session file(s) in ${
+        formatSources(totals.sources)
+      }`,
     ) +
       (totals.skippedFiles > 0
         ? theme.fg('warning', `, skipped ${totals.skippedFiles}`)
@@ -615,7 +717,9 @@ async function showTotals(
     }
     plain.push('');
     plain.push(
-      `Scanned ${fmtInt(totals.files)} session file(s) in ${sessionSources()}` +
+      `Scanned ${fmtInt(totals.files)} session file(s) in ${
+        formatSources(totals.sources)
+      }` +
         (totals.skippedFiles > 0 ? `, skipped ${totals.skippedFiles}` : ''),
     );
     console.log(plain.join('\n'));

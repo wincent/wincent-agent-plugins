@@ -40,10 +40,29 @@ export interface SpawnedProcess {
 
 const BUS_TOOL_NAMES = ['report', 'progress', 'ask'] as const;
 
+export const SUBAGENT_SESSIONS_DIR_ENV = 'PI_SUBAGENT_SESSIONS_DIR';
+
+function expandTilde(value: string): string {
+  if (value === '~') {
+    return homedir();
+  }
+  if (value.startsWith('~/')) {
+    return join(homedir(), value.slice(2));
+  }
+  return value;
+}
+
 // Match total-cost.ts: transcripts are durable, unlike XDG task artifacts.
 export function subagentSessionDir(taskId: string): string {
-  const base = process.env.PI_CODING_AGENT_DIR?.trim() ||
-    join(homedir(), '.pi', 'agent');
+  const override = process.env[SUBAGENT_SESSIONS_DIR_ENV]?.trim();
+  if (override) {
+    // Resolve before the wrapper changes cwd (which may be a worker worktree).
+    return resolve(expandTilde(override), taskId);
+  }
+  const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+  const base = configured
+    ? expandTilde(configured)
+    : join(homedir(), '.pi', 'agent');
   // Resolve before the wrapper changes cwd (which may be a worker worktree).
   return resolve(base, 'subagent-sessions', taskId);
 }

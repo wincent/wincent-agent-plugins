@@ -27,6 +27,7 @@ import {cancelTask, observeTask} from '../main/lifecycle.js';
 import {type ActiveTask, trackBus} from '../main/registry.js';
 import {PI_ENTRYPOINT_ENV} from '../main/runtime.js';
 import {
+  SUBAGENT_SESSIONS_DIR_ENV,
   type SpawnArgs,
   type SpawnedProcess,
   renderWrapper,
@@ -88,11 +89,7 @@ async function capturePiInput(
     assert.ok(!readFileSync(join(dir, 'run.sh'), 'utf8').includes(args.task));
     assert.equal(argv.at(-1), '--');
     assert.equal(statSync(join(dir, 'run.sh')).mode & 0o777, 0o700);
-    const sessionDir = join(
-      process.env.PI_CODING_AGENT_DIR!,
-      'subagent-sessions',
-      args.taskId,
-    );
+    const sessionDir = subagentSessionDir(args.taskId);
     assert.equal(statSync(sessionDir).mode & 0o777, 0o700);
     assert.equal(argv[argv.indexOf('--session-dir') + 1], sessionDir);
     assert.ok(!existsSync(join(dir, 'sessions')));
@@ -140,6 +137,43 @@ test('relative agent directory is resolved before changing child cwd', () => {
   );
 });
 
+test('PI_SUBAGENT_SESSIONS_DIR overrides default subagent session storage', async (t) => {
+  const base = process.env.PI_CODING_AGENT_DIR!;
+  const previousHome = process.env.HOME;
+  const override = join(base, 'nono-subagent-sessions');
+  t.after(() => {
+    restoreEnv('HOME', previousHome);
+  });
+
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = override;
+  assert.equal(subagentSessionDir('task_test'), join(override, 'task_test'));
+
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = relative(process.cwd(), override);
+  assert.equal(subagentSessionDir('task_test'), resolve(override, 'task_test'));
+
+  process.env.HOME = base;
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = '~/.pi/agent/nono-subagent-sessions';
+  assert.equal(
+    subagentSessionDir('task_test'),
+    join(base, '.pi', 'agent', 'nono-subagent-sessions', 'task_test'),
+  );
+
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = '   ';
+  assert.equal(
+    subagentSessionDir('task_test'),
+    resolve(base, 'subagent-sessions', 'task_test'),
+  );
+
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = override;
+  const {args} = await capturePiInput();
+  assert.equal(
+    args[args.indexOf('--session-dir') + 1],
+    join(override, 'task_test'),
+  );
+  assert.ok(existsSync(join(override, 'task_test')));
+  assert.ok(!existsSync(join(base, 'subagent-sessions')));
+});
+
 test('session storage failure stops launch without an ephemeral fallback', async () => {
   const base = process.env.PI_CODING_AGENT_DIR!;
   writeFileSync(join(base, 'subagent-sessions'), 'not a directory');
@@ -152,6 +186,18 @@ test('session storage failure stops launch without an ephemeral fallback', async
   );
   assert.ok(!existsSync(join(base, 'run.sh')));
   assert.ok(!existsSync(join(base, 'sessions')));
+
+  const blockedOverride = join(base, 'blocked-subagent-sessions');
+  writeFileSync(blockedOverride, 'not a directory');
+  process.env[SUBAGENT_SESSIONS_DIR_ENV] = blockedOverride;
+  await assert.rejects(
+    spawnSubagent(argsFor(base), {
+      executable: join(base, 'must-not-run'),
+      args: [],
+    }),
+    {code: 'ENOTDIR'},
+  );
+  assert.ok(!existsSync(join(base, 'run.sh')));
 });
 
 test('SDK spawn resolves the configured bin and never forwards host argv', async (t) => {

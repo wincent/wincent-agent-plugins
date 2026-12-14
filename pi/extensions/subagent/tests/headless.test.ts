@@ -54,6 +54,7 @@ function setup(explicitOnly = false) {
     'PI_CODING_AGENT_DIR',
     'PI_CODING_AGENT_SESSION_DIR',
     'PI_OFFLINE',
+    'PI_SUBAGENT_SESSIONS_DIR',
     'PI_SUBAGENT_SOCKET_ROOT',
     'PI_SUBAGENT_TASK_ID',
     'PI_SUBAGENT_BUS_DIR',
@@ -65,6 +66,8 @@ function setup(explicitOnly = false) {
   const previous = keys.map((key) => process.env[key]);
   for (
     const key of [
+      'PI_CODING_AGENT_SESSION_DIR',
+      'PI_SUBAGENT_SESSIONS_DIR',
       'PI_SUBAGENT_TASK_ID',
       'PI_SUBAGENT_BUS_DIR',
       'PI_SUBAGENT_SOCKET_PATH',
@@ -112,12 +115,11 @@ function setup(explicitOnly = false) {
   };
 }
 
-function sessionEntries(taskId: string) {
-  const dir = join(
-    process.env.PI_CODING_AGENT_DIR!,
-    'subagent-sessions',
-    taskId,
-  );
+function sessionEntries(
+  taskId: string,
+  root = join(process.env.PI_CODING_AGENT_DIR!, 'subagent-sessions'),
+) {
+  const dir = join(root, taskId);
   const files = readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
   assert.equal(files.length, 1, 'Each child retains one session transcript');
   assert.equal(statSync(dir).mode & 0o777, 0o700);
@@ -514,6 +516,48 @@ test(
         sessionEntries(result.taskId),
         entries,
         'Task cleanup leaves durable transcripts intact',
+      );
+    } finally {
+      cleanup();
+    }
+  },
+);
+
+test(
+  'child sessions write only to PI_SUBAGENT_SESSIONS_DIR when configured',
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    const {dir, cleanup} = setup();
+    const sandboxParentSessions = join(dir, 'agent', 'nono-sessions');
+    const sandboxSubagentSessions = join(
+      dir,
+      'agent',
+      'nono-subagent-sessions',
+    );
+    process.env.PI_CODING_AGENT_SESSION_DIR = sandboxParentSessions;
+    process.env.PI_SUBAGENT_SESSIONS_DIR = sandboxSubagentSessions;
+    try {
+      await runController(dir, 'session-storage');
+      const result = JSON.parse(
+        toolTexts(
+          readFileSync(join(dir, 'requests.jsonl'), 'utf8'),
+          'subagent',
+        )[0],
+      );
+      assert.equal(result.status, 'ok');
+      const entries = sessionEntries(result.taskId, sandboxSubagentSessions);
+      assert.equal(entries[0].type, 'session');
+      assert.ok(
+        !existsSync(
+          join(process.env.PI_CODING_AGENT_DIR!, 'subagent-sessions'),
+        ),
+        'Default unsandboxed subagent store must not be touched',
+      );
+      assert.ok(
+        !existsSync(sandboxParentSessions),
+        'Child transcript must not land in parent session store',
       );
     } finally {
       cleanup();

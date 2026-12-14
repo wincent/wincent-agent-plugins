@@ -10,14 +10,21 @@ export function isolateAgentDir(t: TestContext | SuiteContext): void {
   if (!('after' in t)) {
     throw new Error('isolateAgentDir must run in a per-test hook');
   }
-  const previous = process.env.PI_CODING_AGENT_DIR;
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousSubagentSessionsDir = process.env.PI_SUBAGENT_SESSIONS_DIR;
   const dir = mkdtempSync(join(tmpdir(), "sa agent's "));
   process.env.PI_CODING_AGENT_DIR = dir;
+  delete process.env.PI_SUBAGENT_SESSIONS_DIR;
   t.after(() => {
-    if (previous === undefined) {
+    if (previousAgentDir === undefined) {
       delete process.env.PI_CODING_AGENT_DIR;
     } else {
-      process.env.PI_CODING_AGENT_DIR = previous;
+      process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    }
+    if (previousSubagentSessionsDir === undefined) {
+      delete process.env.PI_SUBAGENT_SESSIONS_DIR;
+    } else {
+      process.env.PI_SUBAGENT_SESSIONS_DIR = previousSubagentSessionsDir;
     }
     rmSync(dir, {recursive: true, force: true});
   });
