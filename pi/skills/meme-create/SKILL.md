@@ -108,8 +108,7 @@ Match the user's request against this table (case-insensitive, fuzzy). The
 
 ## Notes
 
-- Requires `IMGFLIP_USERNAME` and `IMGFLIP_PASSWORD` environment variables.
-  Free accounts work. Sign up at https://imgflip.com/signup
+- Requires `IMGFLIP_API_KEY` in the environment (injected automatically in `nono` / VM sessions via `nono-proxy`), or `op://CLI/imgflip-api-key/credential` via 1Password CLI when unsandboxed. Free accounts work; create an API key at https://imgflip.com/api
 - The free tier adds a small watermark to generated images.
 - If the user asks to "pick a template" or "show me templates", print the
   template table so they can choose.

@@ -6,4 +6,4 @@ Invoke `/skill:meme-create` with a template name and caption text, or ask Pi to 
 
 ## Setup
 
-Requires `IMGFLIP_USERNAME` and `IMGFLIP_PASSWORD` environment variables. Create a free account at <https://imgflip.com/signup>.
+Requires `IMGFLIP_API_KEY` (injected via `nono-proxy` in sandboxed sessions, or read automatically from `op://CLI/imgflip-api-key/credential` via 1Password CLI when unsandboxed). Create a free account and API key at <https://imgflip.com/api>.
