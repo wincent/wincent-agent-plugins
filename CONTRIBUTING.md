@@ -14,7 +14,7 @@ Otherwise, clone directly with Jujutsu (assuming `git.colocate = true`):
 jj git clone git@github.com:wincent/wincent-agent-plugins
 ```
 
-Assuming you have two remotes, `origin` for git.wincent.dev and `github` for GitHub:
+Assuming you have two remotes, `origin` for `git.wincent.dev` and `github` for GitHub:
 
 ```
 jj config set --repo git.fetch '["origin", "github"]'
