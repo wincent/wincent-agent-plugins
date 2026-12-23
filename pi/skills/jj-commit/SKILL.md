@@ -56,7 +56,6 @@ Most `jj` subcommands (`commit`, `split`, `squash` etc) accept `-m <MESSAGE>` bu
    - A subject of 72 characters or less in Conventional Commits format. It MUST start with a type (see the table below for the full list), followed by a statement that begins with a verb (eg. "add", "remove", "rename" etc) and describes _what_ the commit does (eg. "docs: add migration notes" or "fix: avoid double-render in list component"). In repositories that make use of scopes, you can include a scope in parentheses (eg. "chore(frontend): update copyright year" or "feat(login): add support for magic links").
    - A blank line.
    - A brief statement of the motivation for the changes, followed by a detailed but concise description of the changes themselves, and steps taken to verify correctness and efficacy. Wrap the body to 72 characters, using basic Markdown syntax.
-   - If you were involved in the preparation of the changes, include a `Co-Authored-By:` trailer identifying the assistant. Derive both fields from your system prompt: use the model name and version as the author name (eg. "Claude Opus 5", "GPT-5.5", "Gemini 3.1 Pro") and the provider's standard `noreply` address as the email (eg. `noreply@anthropic.com`, `noreply@openai.com`, `noreply@google.com`). If either is unknown, fall back to `AI Assistant <noreply@example.com>`.
 
 ## Best practices
 
@@ -89,8 +88,4 @@ Remove the setting and the benchmark override. The tests and benchmarks
 still pass, and the benchmarks show a small improvement (1.3% better CPU
 time, 2.4% better wall time), most likely because we now do fewer
 conditional checks.
-
-Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
 ```
-
-Substitute your own model identity and vendor `noreply` address per the rule above (eg. `GPT-5.5 <noreply@openai.com>`, `Gemini 3.1 Pro <noreply@google.com>` etc).

@@ -50,7 +50,7 @@ Intended as a guardrail against LLMs that reflexively reach for git commands eve
 
 ### `model-info.ts`
 
-Adds the active model and thinking level to the system prompt, reflecting `/model` and `/thinking` changes without restarting Pi. The commit skills use this identity for their `Co-Authored-By` trailers.
+Adds the active model, thinking level, and Pi version to the system prompt.
 
 ### `ocr/`
 

@@ -5,11 +5,6 @@
  * the Pi version, active model (provider + id + display name), and active
  * thinking level.
  *
- * Use case: skills that need accurate self-attribution. The `git-commit`
- * and `jj-commit` skills derive their `Co-Authored-By` trailer from the
- * model identity; without this extension they fall back to a generic
- * `AI Assistant <noreply@example.com>` line.
- *
  * The block is regenerated on every turn (`before_agent_start` runs once
  * per user prompt), so `/model` swaps and thinking-level changes via
  * `/thinking` are reflected live without restart.
